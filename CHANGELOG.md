@@ -6,6 +6,13 @@ The format follows Keep a Changelog, and versions follow Semantic Versioning whe
 
 ## Unreleased
 
+### Security
+
+- Sealed price, document hash and salt are no longer stored in the shared workspace before reveal. Suppliers download a reveal key at commit time and load it to reveal. Bid views show "Sealed" until reveal.
+- Lifecycle rules are enforced in the store, not only in pages: reveals open only after commitments close; commitments close early only when every invitee has committed; evaluation waits for every reveal or the reveal deadline; attestation is only possible on revealed bids during evaluation; awards are blocked while any revealed bid is unattested.
+- The store enforces the invite list and the buyer, supplier, reviewer and approver roles.
+- Receipts are now version 3: they carry each revealed bid's eligibility inputs and list unrevealed commitments. The verifier adds an "All revealed bids" check that recomputes every commitment, every circuit output and commit timeliness.
+
 ### Added
 
 - Open-source governance: `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `GOVERNANCE.md`, `PRIVACY.md`, `SECURITY.md`, `SUPPORT.md`, and MIT `LICENSE`.

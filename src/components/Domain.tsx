@@ -4,7 +4,7 @@ import { Badge, DataRow, Mono } from './ui'
 import { useApp } from '../state/store'
 import { cx } from '../lib/cx'
 import { isLocalSimulation } from '../lib/circuit'
-import { formatCountdown, formatDate, formatMoney, shortHash } from '../lib/format'
+import { bidPrice, formatCountdown, formatDate, formatMoney, shortHash } from '../lib/format'
 import type { Award, Bid, EligibilityResult, Tender, TenderStatus } from '../types'
 
 const tenderTones: Record<TenderStatus, 'verified' | 'warning' | 'ink' | 'neutral' | 'danger'> = {
@@ -126,14 +126,14 @@ export function BidCard({ bid, children }: { bid: Bid; children?: React.ReactNod
           <div className="mt-1 font-mono text-[10px] text-muted">{shortHash(bid.wallet, 10, 8)}</div>
         </div>
         <div className="text-right">
-          <div className="text-xl font-semibold tracking-[-0.04em] tabular">{formatMoney(bid.priceKobo)}</div>
+          <div className="text-xl font-semibold tracking-[-0.04em] tabular">{bidPrice(bid)}</div>
           <div className="mt-1 flex items-center justify-end gap-2"><StatusPill status={bid.status} /></div>
         </div>
       </div>
       <div className="grid gap-x-8 px-5 py-4 sm:grid-cols-2">
         <DataRow label="Committed" value={formatDate(bid.committedAt)} />
         <DataRow label="Revealed" value={bid.revealedAt ? formatDate(bid.revealedAt) : 'Pending'} />
-        <DataRow label="Document" value={<Mono>{shortHash(bid.documentHash, 8, 4)}</Mono>} />
+        <DataRow label="Document" value={bid.status === 'revealed' ? <Mono>{shortHash(bid.documentHash, 8, 4)}</Mono> : 'Sealed'} />
         <DataRow label="Eligibility" value={eligible === undefined ? 'Not attested' : eligible ? 'Eligible' : 'Ineligible'} />
       </div>
       {bid.revealError ? <div className="border-t border-clay/30 bg-clay/5 px-5 py-3 text-xs text-clay">{bid.revealError}</div> : null}

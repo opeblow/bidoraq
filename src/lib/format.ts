@@ -1,3 +1,5 @@
+import type { Bid } from '../types'
+
 export function formatMoney(kobo: string | bigint, currency: 'NGN' | 'USD' = 'NGN') {
   const amount = Number(BigInt(kobo)) / 100
   return new Intl.NumberFormat('en-NG', {
@@ -6,6 +8,11 @@ export function formatMoney(kobo: string | bigint, currency: 'NGN' | 'USD' = 'NG
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   }).format(amount)
+}
+
+/** Price for display. A bid that has not been revealed shows as sealed, never as an amount. */
+export function bidPrice(bid: Pick<Bid, 'status' | 'priceKobo'>, currency: 'NGN' | 'USD' = 'NGN') {
+  return bid.status === 'revealed' && bid.priceKobo ? formatMoney(bid.priceKobo, currency) : 'Sealed'
 }
 
 export function parseMoneyToKobo(value: string) {
@@ -17,7 +24,8 @@ export function parseMoneyToKobo(value: string) {
   return kobo > 0n ? kobo.toString() : null
 }
 
-export function shortHash(value: string, lead = 8, tail = 6) {
+export function shortHash(value: string | undefined, lead = 8, tail = 6) {
+  if (!value) return '—'
   if (value.length <= lead + tail + 3) return value
   return `${value.slice(0, lead)}…${value.slice(-tail)}`
 }

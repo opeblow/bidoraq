@@ -4,7 +4,7 @@
   <p><strong>Verifiable procurement for real businesses.</strong></p>
   <p>
     <img src="https://img.shields.io/badge/build-passing-0F6F5C?style=flat-square" alt="Build" />
-    <img src="https://img.shields.io/badge/tests-11%20passed-0F6F5C?style=flat-square" alt="Tests" />
+    <img src="https://img.shields.io/badge/tests-28%20passed-0F6F5C?style=flat-square" alt="Tests" />
     <img src="https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square" alt="TypeScript" />
     <img src="https://img.shields.io/badge/stack-React%20%2B%20Vite-646CFF?style=flat-square" alt="Stack" />
     <img src="https://img.shields.io/badge/network-X%20Layer%20196-1F2937?style=flat-square" alt="Network" />
@@ -182,7 +182,7 @@ Policy hash locked
 Supplier commits price + document hash + salt
         |
         v
-Commitments close at deadline
+Commitments close at deadline (or early once every invitee has committed)
         |
         v
 Supplier reveals fields and verifies commitment
@@ -203,7 +203,7 @@ Compliant award finalized
 Redacted receipt exported
         |
         v
-Auditor recomputes three checks
+Auditor recomputes four checks
 ```
 
 Tender lifecycle transitions are explicit:
@@ -293,13 +293,14 @@ The award rule is `lowest-eligible-v1`:
 
 ### Receipt verification
 
-The redacted receipt contains the policy, policy hash, winning bid reference, award price, local reference, approver address, approval time, compliance note, and ranked revealed bids with commitments, prices, document hashes, salts, eligibility outcomes, and bidder addresses. Version 2 receipts may also carry an on-chain eligibility verdict from a real taped-out processor.
+The redacted receipt contains the policy, policy hash, winning bid reference, award price, local reference, approver address, approval time, compliance note, and ranked revealed bids with commitments, prices, document hashes, salts, eligibility outcomes, and bidder addresses. Version 3 receipts also carry each revealed bid's four eligibility inputs and list every commitment that was never validly revealed. Receipts may also carry an on-chain eligibility verdict from a real taped-out processor.
 
 It omits supplier display names and uploaded document contents. The verifier recomputes:
 
 - Policy hash from the receipt fields.
 - Winning commitment from the revealed price, document hash, and salt.
 - Award rule from the ranked eligible bids and the locked tie rule.
+- Every revealed bid (version 3): its commitment reproduces from its own revealed fields, its eligibility matches the circuit output for its attested inputs, and it was committed before the deadline.
 - On-chain eligibility separately, reporting `verified`, `mismatch`, `unavailable`, or `not-taped-out` without assuming a result.
 
 ## Feature map
@@ -312,7 +313,7 @@ It omits supplier display names and uploaded document contents. The verifier rec
 | Review | Per-bid evidence bits, provenance labels, six-NAND trace, eligibility result. |
 | Award | Computed ranking, compliance gate, refusal path, approver address, finalization record. |
 | Audit | Local ledger of writes, actor and role labels, record references, exportable JSON. |
-| Verification | Receipt paste or upload, load latest receipt, three local integrity checks plus honest on-chain status. |
+| Verification | Receipt paste or upload, load latest receipt, four local integrity checks plus honest on-chain status. |
 | Controls | Settings, identity, wallet, ledger export, receipt export, workspace clear. |
 | Interface | Responsive layout, density, tabular records, no overflow, no uncaught browser errors. |
 | Automation | Domain tests, typecheck, production build, Playwright screenshot and smoke flow, CodeQL, Dependabot. |
@@ -379,7 +380,7 @@ All routes should return `200`. Client-side interactions are verified by the Pla
 
 Current verification status:
 
-- 11 domain tests passed.
+- 28 domain tests passed.
 - Typecheck clean.
 - Markdown link and anchor validation clean.
 - Production build clean.

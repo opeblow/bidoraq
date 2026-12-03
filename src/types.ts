@@ -83,10 +83,15 @@ export interface Bid {
   supplierId: string
   supplierName: string
   wallet: string
-  priceKobo: string
-  documentHash: string
-  documentName: string
-  salt: string
+  /**
+   * Sealed fields. They are absent until the bid is revealed: the workspace
+   * is shared by every role, so storing them at commit time would expose the
+   * price before the window closes. The supplier keeps them in a reveal key.
+   */
+  priceKobo?: string
+  documentHash?: string
+  documentName?: string
+  salt?: string
   commitment: string
   committedAt: number
   revealedAt?: number

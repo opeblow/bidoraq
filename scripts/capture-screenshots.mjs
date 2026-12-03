@@ -1,5 +1,6 @@
 import { chromium } from 'playwright'
 import fs from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 
 const BASE = process.env.BIDORAQ_BASE_URL ?? 'http://127.0.0.1:4173'
@@ -12,6 +13,7 @@ const APPROVER = '0x5555555555555555555555555555555555555555'
 const pageErrors = []
 
 await fs.mkdir(OUT, { recursive: true })
+const KEYS = await fs.mkdtemp(path.join(os.tmpdir(), 'bidoraq-reveal-keys-'))
 
 const browser = await chromium.launch({ headless: true })
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 })
@@ -67,7 +69,28 @@ async function commitBid(tenderId, address, amount, supplierName) {
     buffer: Buffer.from(`Sealed quotation for ${supplierName}`),
   })
   await page.getByRole('button', { name: 'Commit quotation' }).click()
+  // The workspace no longer keeps price or salt; the supplier downloads a reveal key.
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download reveal key' }).click(),
+  ])
+  const keyPath = path.join(KEYS, download.suggestedFilename())
+  await download.saveAs(keyPath)
+  // Reveals must be refused while commitments are still open.
+  if ((await page.getByRole('button', { name: 'Verify reveal' }).count()) > 0) {
+    throw new Error('Reveal form is available before commitments closed')
+  }
+  await settle()
+  return keyPath
+}
+
+async function revealBid(tenderId, address, keyPath) {
+  await selectRole('supplier')
+  await setWallet(address)
+  await goto(`/app/tenders/${tenderId}/submit`)
+  await page.locator('label', { hasText: 'Load reveal key' }).locator('input[type="file"]').setInputFiles(keyPath)
   await page.getByRole('button', { name: 'Verify reveal' }).click()
+  await page.getByText('Commitment verified').first().waitFor()
   await settle()
 }
 
@@ -113,18 +136,30 @@ console.log(`created tender ${tenderId}`)
 await goto(`/app/tenders/${tenderId}`)
 await shot('08-tender-detail.png')
 
-await commitBid(tenderId, SUPPLIER_A, '10800000', 'Northline Systems')
+const keyA = await commitBid(tenderId, SUPPLIER_A, '10800000', 'Northline Systems')
 await goto('/app')
 await shot('09-overview-active.png')
 
-await commitBid(tenderId, SUPPLIER_B, '11500000', 'Meridian Supply')
-await goto(`/app/tenders/${tenderId}/submit`)
+const keyB = await commitBid(tenderId, SUPPLIER_B, '11500000', 'Meridian Supply')
+
+// Sealed prices must not appear anywhere before reveal.
+await selectRole('buyer')
+await setWallet(BUYER)
+await goto(`/app/tenders/${tenderId}`)
+await page.getByRole('button', { name: /Commitments/ }).click()
+if ((await page.getByText(/10,800,000|11,500,000/).count()) > 0) {
+  throw new Error('A sealed price is visible to the buyer before reveal')
+}
+await page.getByRole('button', { name: 'Close commitments' }).click()
+await settle()
+
+await revealBid(tenderId, SUPPLIER_A, keyA)
+await revealBid(tenderId, SUPPLIER_B, keyB)
 await shot('10-submit-bid.png')
 
 await selectRole('buyer')
 await setWallet(BUYER)
 await goto(`/app/tenders/${tenderId}`)
-await page.getByRole('button', { name: 'Close commitments' }).click()
 await page.getByRole('button', { name: 'Open evaluation' }).click()
 await settle()
 
@@ -180,6 +215,7 @@ await mobilePage.screenshot({ path: path.join(OUT, '17-landing-mobile.png'), ful
 console.log('captured 17-landing-mobile.png')
 
 await browser.close()
+await fs.rm(KEYS, { recursive: true, force: true })
 
 if (pageErrors.length > 0) {
   throw new Error(`Browser errors detected: ${pageErrors.join(' | ')}`)

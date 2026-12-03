@@ -4,9 +4,10 @@ import { ArrowRight, Ban, Check, Download, Gavel, LockKeyhole, ScanSearch } from
 import { PageHeader, ReceiptCard } from '../components/Domain'
 import { Badge, Button, Card, DataRow, Mono } from '../components/ui'
 import { useApp } from '../state/store'
+import { canFinalize } from '../lib/guards'
 import { selectWinner } from '../lib/award'
 import { buildReceipt, downloadJson } from '../lib/receipt'
-import { formatDate, formatMoney, shortHash } from '../lib/format'
+import { bidPrice, formatDate, formatMoney, shortHash } from '../lib/format'
 
 export function Award() {
   const { id } = useParams()
@@ -32,6 +33,7 @@ export function Award() {
   }
 
   const decision = selectWinner(state.bids.filter((bid) => bid.tenderId === tender.id), tender.policy)
+  const gate = canFinalize(tender, state.bids)
   const winningBid = decision.winner
   const winningAward = award ?? state.awards.find((item) => item.tenderId === tender.id)
 
@@ -114,7 +116,7 @@ export function Award() {
                         <div className="text-sm font-semibold">{bid.supplierName}</div>
                         <div className="mt-0.5 font-mono text-[10px] text-muted">{shortHash(bid.commitment, 9, 5)}</div>
                       </td>
-                      <td className="px-6 py-4 text-sm font-semibold tabular">{formatMoney(bid.priceKobo)}</td>
+                      <td className="px-6 py-4 text-sm font-semibold tabular">{bidPrice(bid, tender.policy.currency)}</td>
                       <td className="px-6 py-4 font-mono text-[10px] text-muted">{formatDate(bid.committedAt)}</td>
                       <td className="px-6 py-4"><Badge tone={eligible ? 'verified' : 'danger'}>{eligible ? 'eligible' : 'ineligible'}</Badge></td>
                       <td className="px-6 py-4 text-right">
@@ -143,9 +145,12 @@ export function Award() {
               <DataRow label="Override allowed" value="No" />
             </div>
             {!winningAward ? (
-              <Button variant="verified" className="mt-6 w-full" disabled={!winningBid || tender.status !== 'evaluation'} onClick={() => finalizeAward(tender.id)}>
-                <Gavel className="h-4 w-4" /> Finalize compliant award
-              </Button>
+              <>
+                <Button variant="verified" className="mt-6 w-full" disabled={!winningBid || !gate.ok} onClick={() => finalizeAward(tender.id)}>
+                  <Gavel className="h-4 w-4" /> Finalize compliant award
+                </Button>
+                {!gate.ok ? <p className="mt-3 text-xs leading-5 text-paper/60">{gate.reason}</p> : null}
+              </>
             ) : (
               <div className="mt-6 border-t border-paper/15 pt-4 font-mono text-[10px] text-paper/60">local ref · {shortHash(winningAward.localReference, 12, 8)}</div>
             )}

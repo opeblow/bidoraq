@@ -1,11 +1,20 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, Check, Clock3, FileUp, Fingerprint, RefreshCw, Wallet } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, Clock3, Download, FileUp, Fingerprint, KeyRound, RefreshCw, Wallet } from 'lucide-react'
 import { PageHeader } from '../components/Domain'
 import { Badge, Button, Card, DataRow, Field, Input, Mono } from '../components/ui'
 import { useApp } from '../state/store'
 import { computeCommitment, hashDocument, hashText, randomSalt } from '../lib/crypto'
-import { formatCountdown, formatDate, formatMoney, parseMoneyToKobo, shortHash } from '../lib/format'
+import { bidPrice, formatCountdown, formatDate, parseMoneyToKobo, shortHash } from '../lib/format'
+import { commitmentsClosed, isInvited } from '../lib/guards'
+import { parseRevealKey, type RevealKey } from '../lib/revealKey'
+import { downloadJson } from '../lib/receipt'
+
+function koboToInput(kobo: string) {
+  const value = BigInt(kobo)
+  const fraction = (value % 100n).toString().padStart(2, '0')
+  return fraction === '00' ? (value / 100n).toString() : `${value / 100n}.${fraction}`
+}
 
 export function SubmitBid() {
   const { id } = useParams()
@@ -17,11 +26,26 @@ export function SubmitBid() {
   const [documentName, setDocumentName] = useState('')
   const [documentHash, setDocumentHash] = useState('')
   const [salt, setSalt] = useState<string>(() => randomSalt())
-  const [revealPrice, setRevealPrice] = useState(() => myBid ? String(Number(BigInt(myBid.priceKobo)) / 100) : '')
-  const [revealDocumentHash, setRevealDocumentHash] = useState(() => myBid?.documentHash ?? '')
-  const [revealSalt, setRevealSalt] = useState(() => myBid?.salt ?? '')
+  // Reveal fields start empty: the workspace does not keep them. They come from
+  // the reveal key the supplier downloaded at commit time, or are typed in.
+  const [revealPrice, setRevealPrice] = useState('')
+  const [revealDocumentHash, setRevealDocumentHash] = useState('')
+  const [revealDocumentName, setRevealDocumentName] = useState('')
+  const [revealSalt, setRevealSalt] = useState('')
+  const [revealKey, setRevealKey] = useState<RevealKey | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
+
+  // Drop a reveal key held for a different bid (e.g. after switching wallets in place).
+  useEffect(() => {
+    if (revealKey && revealKey.bidId !== myBid?.id) {
+      setRevealKey(null)
+      setRevealPrice('')
+      setRevealDocumentHash('')
+      setRevealDocumentName('')
+      setRevealSalt('')
+    }
+  }, [myBid?.id, revealKey])
 
   const priceKobo = parseMoneyToKobo(price)
   const effectiveDocumentHash = documentHash || (documentName ? hashText(documentName) : '')
@@ -64,9 +88,10 @@ export function SubmitBid() {
     )
   }
 
-  const invited = tender.bidders.length === 0 || tender.bidders.some((address) => address.toLowerCase() === walletAddress.toLowerCase())
+  const invited = isInvited(tender, walletAddress)
   const isLate = tender.status !== 'open' || Date.now() > tender.policy.commitDeadline
   const isRevealClosed = Date.now() > tender.policy.revealDeadline
+  const isRevealOpen = commitmentsClosed(tender, Date.now()) && !isRevealClosed
 
   const onFile = async (file?: File) => {
     if (!file) return
@@ -85,11 +110,32 @@ export function SubmitBid() {
     setBusy(false)
     if (result.ok) {
       setMessage('')
-      setRevealPrice(price)
-      setRevealDocumentHash(effectiveDocumentHash)
-      setRevealSalt(salt)
+      setRevealKey(result.revealKey ?? null)
+      if (result.revealKey) applyRevealKey(result.revealKey)
     } else {
       setMessage(result.reason ?? 'Commitment could not be recorded.')
+    }
+  }
+
+  function applyRevealKey(key: RevealKey) {
+    setRevealPrice(koboToInput(key.priceKobo))
+    setRevealDocumentHash(key.documentHash)
+    setRevealDocumentName(key.documentName)
+    setRevealSalt(key.salt)
+  }
+
+  const onRevealKeyFile = async (file?: File) => {
+    if (!file) return
+    try {
+      const key = parseRevealKey(await file.text())
+      if (key.tenderId !== tender.id || (myBid && key.bidId !== myBid.id)) {
+        setMessage('This reveal key belongs to a different tender or bid.')
+        return
+      }
+      applyRevealKey(key)
+      setMessage('')
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : 'Reveal key could not be read.')
     }
   }
 
@@ -101,7 +147,7 @@ export function SubmitBid() {
       return
     }
     setBusy(true)
-    const result = await revealBid({ bidId: myBid.id, priceKobo: revealKobo, documentHash: revealDocumentHash, salt: revealSalt })
+    const result = await revealBid({ bidId: myBid.id, priceKobo: revealKobo, documentHash: revealDocumentHash, salt: revealSalt, documentName: revealDocumentName || undefined })
     setBusy(false)
     setMessage(result.ok ? '' : result.reason ?? 'Reveal failed.')
   }
@@ -148,7 +194,7 @@ export function SubmitBid() {
         <div className="mt-6 grid gap-6 xl:grid-cols-[1fr_0.7fr]">
           <Card className="p-6">
             <h2 className="text-xl font-semibold tracking-[-0.04em]">Seal the quotation</h2>
-            <p className="mt-1 text-sm text-muted">Price and document hash are combined with a one-time salt. Keep the salt for the reveal step.</p>
+            <p className="mt-1 text-sm text-muted">Price and document hash are combined with a one-time salt. After committing you download a reveal key; the workspace does not keep your price or salt.</p>
             <div className="mt-7 space-y-6">
               <Field label="Quotation amount (NGN)" hint={`Stored as ${priceKobo ?? '—'} kobo.`}>
                 <Input value={price} onChange={(event) => setPrice(event.target.value)} placeholder="10800000" inputMode="decimal" />
@@ -198,11 +244,19 @@ export function SubmitBid() {
             </div>
             <div className="mt-5 border border-line bg-paper px-5 py-2">
               <DataRow label="Committed" value={formatDate(myBid.committedAt)} />
-              <DataRow label="Sealed price" value={myBid.status === 'revealed' ? formatMoney(myBid.priceKobo) : 'Hidden until reveal'} />
-              <DataRow label="Document" value={<Mono>{shortHash(myBid.documentHash, 10, 6)}</Mono>} />
+              <DataRow label="Sealed price" value={myBid.status === 'revealed' ? bidPrice(myBid, tender.policy.currency) : 'Hidden until reveal'} />
+              <DataRow label="Document" value={myBid.status === 'revealed' ? <Mono>{shortHash(myBid.documentHash, 10, 6)}</Mono> : 'Hidden until reveal'} />
               <DataRow label="Commitment" value={<Mono>{shortHash(myBid.commitment, 12, 8)}</Mono>} />
               <DataRow label="Local reference" value={<Mono>{shortHash(myBid.localReference, 10, 6)}</Mono>} />
             </div>
+
+            {revealKey && revealKey.bidId === myBid.id ? (
+              <div className="mt-6 border border-ink/30 bg-paper p-4">
+                <div className="flex items-center gap-2 text-sm font-semibold"><KeyRound className="h-4 w-4" /> Save your reveal key</div>
+                <p className="mt-1 text-xs leading-5 text-muted">It holds your price, document hash and salt. The workspace is shared with every role, so it does not store them. Without this key you must type the exact values to reveal.</p>
+                <Button className="mt-3" size="sm" variant="secondary" onClick={() => downloadJson(revealKey, `bidoraq-reveal-key-${revealKey.bidId}.json`)}><Download className="h-3.5 w-3.5" /> Download reveal key</Button>
+              </div>
+            ) : null}
 
             {myBid.status !== 'revealed' ? (
               <div className="mt-7 border-t border-line pt-6">
@@ -210,8 +264,16 @@ export function SubmitBid() {
                 <p className="mt-1 text-sm text-muted">Use the exact price, document hash and salt from the commitment. Editing any field fails verification.</p>
                 {isRevealClosed ? (
                   <div className="mt-5 border-l-2 border-clay bg-clay/5 px-4 py-3 text-sm text-clay">The reveal window has closed. This commitment can no longer be verified.</div>
+                ) : !isRevealOpen ? (
+                  <div className="mt-5 border-l-2 border-ink/40 bg-paper px-4 py-3 text-sm text-muted">Reveals open once commitments close ({formatDate(tender.policy.commitDeadline)}, or earlier if every invited supplier has committed and the buyer closes the window). This keeps every price hidden until no one else can bid.</div>
                 ) : (
                   <div className="mt-5 space-y-5">
+                    <Field label="Reveal key" hint="Load the file you downloaded at commit time, or fill the fields by hand.">
+                      <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-sharp border border-line bg-surface px-3 text-sm hover:border-ink">
+                        <KeyRound className="h-4 w-4" /> Load reveal key
+                        <input type="file" accept="application/json,.json" className="hidden" onChange={(event) => onRevealKeyFile(event.target.files?.[0])} />
+                      </label>
+                    </Field>
                     <Field label="Reveal price (NGN)"><Input value={revealPrice} onChange={(event) => setRevealPrice(event.target.value)} /></Field>
                     <Field label="Document hash"><Input value={revealDocumentHash} onChange={(event) => setRevealDocumentHash(event.target.value)} className="font-mono text-[11px]" /></Field>
                     <Field label="Salt"><Input value={revealSalt} onChange={(event) => setRevealSalt(event.target.value)} className="font-mono text-[11px]" /></Field>
