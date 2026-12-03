@@ -7,9 +7,15 @@ export interface AwardDecision {
   compliant: boolean
 }
 
+export function comparePrice(a: string, b: string) {
+  const left = BigInt(a)
+  const right = BigInt(b)
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
 export function selectWinner(bids: Bid[], policy: Policy): AwardDecision {
   const candidates = bids.filter(
-    (bid) => bid.status === 'revealed' && bid.eligibility?.result === true,
+    (bid) => bid.status === 'revealed' && bid.priceKobo !== undefined && bid.eligibility?.result === true,
   )
 
   if (candidates.length === 0) {
@@ -22,7 +28,7 @@ export function selectWinner(bids: Bid[], policy: Policy): AwardDecision {
   }
 
   const ranked = [...candidates].sort((a, b) => {
-    const priceDelta = BigInt(a.priceKobo) < BigInt(b.priceKobo) ? -1 : BigInt(a.priceKobo) > BigInt(b.priceKobo) ? 1 : 0
+    const priceDelta = comparePrice(a.priceKobo ?? '0', b.priceKobo ?? '0')
     if (priceDelta !== 0) return priceDelta
     if (policy.tieRule === 'earliest-commit') return a.committedAt - b.committedAt
     return a.supplierId.localeCompare(b.supplierId)

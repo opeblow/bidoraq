@@ -1,0 +1,8 @@
+# Bidoraq eligibility circuit: E = A AND B AND C AND D.
+# Input order matches the app's LSB-first packing (bit 0 = A).
+.model bidoraq_eligibility
+.inputs A B C D
+.outputs E
+.names A B C D E
+1111 1
+.end

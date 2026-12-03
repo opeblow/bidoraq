@@ -118,7 +118,7 @@ describe('award rule', () => {
 describe('receipt verification', () => {
   const commitment = computeCommitment({ ...baseInput, priceKobo: '1000000' })
   const receipt: ReceiptPayload = {
-    version: 2,
+    version: 3,
     tenderId: baseInput.tenderId,
     policy,
     policyHash: computePolicyHash(baseInput.tenderId, policy),
@@ -138,8 +138,10 @@ describe('receipt verification', () => {
         salt: baseInput.salt,
         committedAt: 500,
         eligible: true,
+        bits: [true, true, true, true],
       },
     ],
+    excluded: [],
   }
 
   it('passes only with every revealed field supplied', () => {

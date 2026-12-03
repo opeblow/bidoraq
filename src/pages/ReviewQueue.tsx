@@ -6,7 +6,7 @@ import { Badge, Button, Card, CheckLine, DataRow, Mono } from '../components/ui'
 import { useApp } from '../state/store'
 import { eligibilityLabels } from '../lib/circuit'
 import { verifyCommitment } from '../lib/crypto'
-import { formatDate, formatMoney, shortHash } from '../lib/format'
+import { bidPrice, formatDate, shortHash } from '../lib/format'
 import type { Bid, EligibilityInput, Tender } from '../types'
 
 function deriveInputs(tender: Tender, bid: Bid): EligibilityInput[] {
@@ -64,6 +64,8 @@ export function ReviewQueue() {
     }))
   }
 
+  const inEvaluation = tender.status === 'evaluation'
+
   const attest = async (bidId: string) => {
     setPending(bidId)
     await attestEligibility(bidId, drafts[bidId] ?? [])
@@ -85,17 +87,25 @@ export function ReviewQueue() {
         <div className="bg-surface p-4"><div className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">Revealed bids</div><div className="mt-2 text-sm font-semibold tabular">{bids.length}</div></div>
       </div>
 
+      {!inEvaluation ? (
+        <div className="mb-6 border-l-2 border-ink/40 bg-paper px-4 py-3 text-sm text-muted">
+          {tender.status === 'awarded' || tender.status === 'cancelled' || tender.status === 'expired'
+            ? `This tender is ${tender.status}. Attestations are frozen and can no longer change.`
+            : 'Attestation opens when the buyer moves the tender to evaluation, after every reveal is in or the reveal window has closed.'}
+        </div>
+      ) : null}
+
       {bids.length === 0 ? (
         <Card className="p-10 text-center"><h2 className="text-lg font-semibold">No revealed bids yet</h2><p className="mt-2 text-sm text-muted">Suppliers must reveal their commitments before eligibility can be attested.</p></Card>
       ) : (
         <div className="space-y-7">
           {bids.map((bid, index) => {
-            const hashValid = verifyCommitment(bid.commitment, {
+            const hashValid = Boolean(bid.priceKobo && bid.documentHash && bid.salt) && verifyCommitment(bid.commitment, {
               tenderId: tender.id,
               bidder: bid.wallet,
-              priceKobo: bid.priceKobo,
-              documentHash: bid.documentHash,
-              salt: bid.salt,
+              priceKobo: bid.priceKobo ?? '',
+              documentHash: bid.documentHash ?? '',
+              salt: bid.salt ?? '',
             })
             const inputs = drafts[bid.id] ?? deriveInputs(tender, bid)
             const ones = inputs.filter((input) => input.value).length
@@ -111,7 +121,7 @@ export function ReviewQueue() {
                     <div className="mt-2 font-mono text-[10px] text-muted">{shortHash(bid.wallet, 12, 8)} · revealed {formatDate(bid.revealedAt ?? bid.committedAt)}</div>
                   </div>
                   <div className="text-left lg:text-right">
-                    <div className="text-2xl font-semibold tracking-[-0.05em] tabular">{formatMoney(bid.priceKobo)}</div>
+                    <div className="text-2xl font-semibold tracking-[-0.05em] tabular">{bidPrice(bid, tender.policy.currency)}</div>
                     <div className="mt-1 flex items-center gap-1.5 font-mono text-[10px] text-muted lg:justify-end">
                       {hashValid ? <CheckCircle2 className="h-3 w-3 text-mint-deep" /> : <XCircle className="h-3 w-3 text-clay" />}
                       {hashValid ? 'commitment reproduced' : 'commitment mismatch'}
@@ -139,7 +149,7 @@ export function ReviewQueue() {
                       <DataRow label="Salt" value={<Mono>{shortHash(bid.salt, 12, 8)}</Mono>} />
                     </div>
                     <div className="mt-5 flex flex-wrap items-center gap-3">
-                      <Button size="sm" onClick={() => attest(bid.id)} disabled={pending === bid.id}><ShieldCheck className="h-3.5 w-3.5" /> {pending === bid.id ? 'Attesting…' : 'Attest eligibility'}</Button>
+                      <Button size="sm" onClick={() => attest(bid.id)} disabled={pending === bid.id || !inEvaluation}><ShieldCheck className="h-3.5 w-3.5" /> {pending === bid.id ? 'Attesting…' : 'Attest eligibility'}</Button>
                       <Link to={`/app/tenders/${tender.id}/submit`} className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted hover:text-ink">view bid receipt →</Link>
                     </div>
                   </div>

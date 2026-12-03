@@ -15,6 +15,17 @@ import { evaluateEligibilityOnChain } from '../lib/xlayer'
 import { computeCommitment, computePolicyHash, referenceId, verifyCommitment } from '../lib/crypto'
 import { createEmptyState, LEGACY_STORAGE_KEY, migrateWorkspace, STORAGE_KEY, type AppState } from '../lib/workspace'
 import { assertTransition } from '../lib/stateMachine'
+import {
+  canAttest,
+  canCloseCommitments,
+  canCommit,
+  canFinalize,
+  canReveal,
+  canStartEvaluation,
+  requireRole,
+  type GuardResult,
+} from '../lib/guards'
+import { buildRevealKey, type RevealKey } from '../lib/revealKey'
 import type {
   AuditLog,
   Bid,
@@ -129,6 +140,7 @@ export interface RevealBidInput {
   priceKobo: string
   documentHash: string
   salt: string
+  documentName?: string
 }
 
 interface AppContextValue {
@@ -147,7 +159,7 @@ interface AppContextValue {
   closeTender: (id: string) => boolean
   startEvaluation: (id: string) => boolean
   cancelTender: (id: string) => boolean
-  submitBid: (input: SubmitBidInput) => Promise<{ ok: boolean; reason?: string; bidId?: string }>
+  submitBid: (input: SubmitBidInput) => Promise<{ ok: boolean; reason?: string; bidId?: string; revealKey?: RevealKey }>
   revealBid: (input: RevealBidInput) => Promise<{ ok: boolean; reason?: string }>
   attestEligibility: (bidId: string, inputs: EligibilityInput[]) => Promise<boolean>
   finalizeAward: (tenderId: string, overrideBidId?: string) => boolean
@@ -200,6 +212,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return address
   }, [toast])
 
+  /** Shows the refusal reason and reports whether the guard passed. */
+  const enforce = useCallback(
+    (result: GuardResult, title: string) => {
+      if (result.ok) return true
+      toast('error', title, result.reason)
+      return false
+    },
+    [toast],
+  )
+
   const connectWallet = useCallback(async () => {
     if (!window.ethereum) {
       toast('error', 'No injected wallet found', 'Install a browser wallet or enter an address manually.')
@@ -250,6 +272,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const actor = requireWallet()
       if (!actor) return null
       const current = stateRef.current
+      if (!enforce(requireRole(current.role, 'buyer'), 'Tender not published')) return null
       const id = `RFQ-${new Date().getUTCFullYear()}-${Date.now().toString(36).toUpperCase().slice(-6)}`
       const policy: Policy = {
         currency: 'NGN',
@@ -281,7 +304,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       toast('success', 'Tender published', `${id} is open for commitments.`)
       return id
     },
-    [audit, requireWallet, toast],
+    [audit, enforce, requireWallet, toast],
   )
 
   const closeTender = useCallback(
@@ -290,14 +313,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!actor) return false
       const current = stateRef.current
       const tender = current.tenders.find((item) => item.id === id)
-      if (!tender || tender.status !== 'open') return false
+      if (!tender) return false
+      if (!enforce(requireRole(current.role, 'buyer'), 'Commitments not closed')) return false
+      if (!enforce(canCloseCommitments(tender, current.bids, Date.now()), 'Commitments not closed')) return false
       assertTransition(tender.status, 'close')
       dispatch({ type: 'SET_TENDER_STATUS', id, status: 'closed' })
       audit(actor, current.role, 'Tender closed', id, tender.policyHash)
       toast('success', 'Tender closed', 'Commitments are frozen. The reveal window is active.')
       return true
     },
-    [audit, requireWallet, toast],
+    [audit, enforce, requireWallet, toast],
   )
 
   const startEvaluation = useCallback(
@@ -306,13 +331,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!actor) return false
       const current = stateRef.current
       const tender = current.tenders.find((item) => item.id === id)
-      if (!tender || tender.status !== 'closed') return false
+      if (!tender) return false
+      if (!enforce(requireRole(current.role, 'buyer'), 'Evaluation not opened')) return false
+      if (!enforce(canStartEvaluation(tender, current.bids, Date.now()), 'Evaluation not opened')) return false
       assertTransition(tender.status, 'review')
       dispatch({ type: 'SET_TENDER_STATUS', id, status: 'evaluation' })
       audit(actor, current.role, 'Evaluation opened', id, tender.policyHash)
       return true
     },
-    [audit, requireWallet],
+    [audit, enforce, requireWallet],
   )
 
   const cancelTender = useCallback(
@@ -322,13 +349,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const current = stateRef.current
       const tender = current.tenders.find((item) => item.id === id)
       if (!tender || !['draft', 'open', 'closed', 'evaluation'].includes(tender.status)) return false
+      if (!enforce(requireRole(current.role, 'buyer'), 'Tender not cancelled')) return false
       assertTransition(tender.status, 'cancel')
       dispatch({ type: 'SET_TENDER_STATUS', id, status: 'cancelled' })
       audit(actor, current.role, 'Tender cancelled', id, tender.policyHash)
       toast('info', 'Tender cancelled', `${id} is now terminal.`)
       return true
     },
-    [audit, requireWallet, toast],
+    [audit, enforce, requireWallet, toast],
   )
 
   const submitBid = useCallback(
@@ -338,11 +366,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const current = stateRef.current
       const tender = current.tenders.find((item) => item.id === input.tenderId)
       if (!tender) return { ok: false, reason: 'Tender not found.' }
-      if (tender.status !== 'open') return { ok: false, reason: 'This tender is not open for commitments.' }
-      if (Date.now() > tender.policy.commitDeadline) return { ok: false, reason: 'The commitment deadline has passed.' }
-      if (current.bids.some((bid) => bid.tenderId === tender.id && bid.wallet.toLowerCase() === actor.toLowerCase())) {
-        return { ok: false, reason: 'This wallet already has a commitment on this tender.' }
-      }
+      const roleCheck = requireRole(current.role, 'supplier')
+      if (!roleCheck.ok) return { ok: false, reason: roleCheck.reason }
+      const commitCheck = canCommit(tender, current.bids, actor, Date.now())
+      if (!commitCheck.ok) return { ok: false, reason: commitCheck.reason }
       if (!isAddress(actor)) return { ok: false, reason: 'Connected wallet address is invalid.' }
       const commitment = computeCommitment({
         tenderId: tender.id,
@@ -357,10 +384,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         supplierId: actor,
         supplierName: current.profile.name || actor.slice(0, 10),
         wallet: actor,
-        priceKobo: input.priceKobo,
-        documentHash: input.documentHash,
-        documentName: input.documentName,
-        salt: input.salt,
+        // Price, document hash and salt are deliberately not stored here.
         commitment,
         committedAt: Date.now(),
         status: 'committed',
@@ -368,8 +392,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       dispatch({ type: 'ADD_BID', bid })
       audit(actor, current.role, 'Bid committed', bid.id, bid.localReference)
-      toast('success', 'Commitment recorded', `${bid.id} · ${commitment.slice(0, 12)}…`)
-      return { ok: true, bidId: bid.id }
+      toast('success', 'Commitment recorded', 'Download your reveal key now. The workspace does not keep your price or salt.')
+      const revealKey = buildRevealKey({
+        tenderId: tender.id,
+        bidId: bid.id,
+        bidder: actor,
+        commitment,
+        priceKobo: input.priceKobo,
+        documentHash: input.documentHash,
+        documentName: input.documentName,
+        salt: input.salt,
+      })
+      return { ok: true, bidId: bid.id, revealKey }
     },
     [audit, requireWallet, toast],
   )
@@ -382,12 +416,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const bid = current.bids.find((item) => item.id === input.bidId)
       const tender = bid ? current.tenders.find((item) => item.id === bid.tenderId) : undefined
       if (!bid || !tender) return { ok: false, reason: 'Bid not found.' }
-      if (bid.wallet.toLowerCase() !== actor.toLowerCase()) {
-        return { ok: false, reason: 'Only the original bidder wallet can reveal this commitment.' }
-      }
-      if (Date.now() > tender.policy.revealDeadline) {
-        return { ok: false, reason: 'The reveal window has closed.' }
-      }
+      const revealCheck = canReveal(tender, bid, actor, Date.now())
+      if (!revealCheck.ok) return { ok: false, reason: revealCheck.reason }
       const valid = verifyCommitment(bid.commitment, {
         tenderId: tender.id,
         bidder: bid.wallet,
@@ -407,7 +437,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       dispatch({
         type: 'UPDATE_BID',
         id: bid.id,
-        patch: { status: 'revealed', revealedAt: Date.now(), revealError: undefined },
+        patch: {
+          status: 'revealed',
+          revealedAt: Date.now(),
+          revealError: undefined,
+          priceKobo: input.priceKobo,
+          documentHash: input.documentHash,
+          documentName: input.documentName,
+          salt: input.salt,
+        },
       })
       audit(actor, current.role, 'Bid revealed', bid.id, bid.commitment)
       toast('success', 'Commitment verified', `${bid.id} is available for eligibility review.`)
@@ -420,10 +458,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async (bidId: string, inputs: EligibilityInput[]) => {
       const actor = requireWallet()
       if (!actor) return false
-      if (stateRef.current.role !== 'reviewer') {
-        toast('error', 'Reviewer role required', 'Switch to the reviewer role before attesting evidence.')
-        return false
-      }
+      const current = stateRef.current
+      if (!enforce(requireRole(current.role, 'reviewer'), 'Attestation refused')) return false
+      const bid = current.bids.find((item) => item.id === bidId)
+      const tender = bid ? current.tenders.find((item) => item.id === bid.tenderId) : undefined
+      if (!bid || !tender) return false
+      if (!enforce(canAttest(tender, bid), 'Attestation refused')) return false
       const local = evaluateEligibility(inputs, Date.now())
       const onChain = await evaluateEligibilityOnChain(local.bits, { expectedResult: local.result })
       const eligibility = { ...local, onChain }
@@ -436,7 +476,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       )
       return true
     },
-    [audit, requireWallet, toast],
+    [audit, enforce, requireWallet, toast],
   )
 
   const finalizeAward = useCallback(
@@ -444,12 +484,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const actor = requireWallet()
       if (!actor) return false
       const current = stateRef.current
-      if (current.role !== 'approver') {
-        toast('error', 'Approver role required', 'Switch to the approver role before finalizing an award.')
-        return false
-      }
+      if (!enforce(requireRole(current.role, 'approver'), 'Award refused')) return false
       const tender = current.tenders.find((item) => item.id === tenderId)
-      if (!tender || tender.status !== 'evaluation') return false
+      if (!tender) return false
+      if (!enforce(canFinalize(tender, current.bids), 'Award blocked')) return false
       const decision = selectWinner(current.bids.filter((bid) => bid.tenderId === tenderId), tender.policy)
       if (overrideBidId && decision.winner?.id !== overrideBidId) {
         toast('error', 'Award refused', 'The selected bid violates the locked lowest-eligible-price rule.')
@@ -462,7 +500,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const award: AppState['awards'][number] = {
         tenderId,
         winningBidId: decision.winner.id,
-        priceKobo: decision.winner.priceKobo,
+        priceKobo: decision.winner.priceKobo ?? '0',
         approvedBy: actor,
         approvedAt: Date.now(),
         localReference: referenceId(`award-${tenderId}`),
@@ -476,7 +514,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       toast('success', 'Award recorded', `${decision.winner.supplierName} · ${decision.winner.id}`)
       return true
     },
-    [audit, requireWallet, toast],
+    [audit, enforce, requireWallet, toast],
   )
 
   const value = useMemo<AppContextValue>(

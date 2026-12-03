@@ -18,7 +18,7 @@ import { Brand } from '../components/Brand'
 import { ChainStatus } from '../components/ChainStatus'
 import { Badge, Button, Mono } from '../components/ui'
 import { useApp } from '../state/store'
-import { formatMoney, shortHash } from '../lib/format'
+import { bidPrice, formatMoney, shortHash } from '../lib/format'
 
 const flow = [
   {
@@ -116,7 +116,7 @@ export function Landing() {
                               <div className="mt-1 font-mono text-[10px] text-muted">{shortHash(bid.commitment, 12, 6)}</div>
                             </div>
                             <div className="text-right">
-                              <div className="text-sm font-semibold tabular">{formatMoney(bid.priceKobo)}</div>
+                              <div className="text-sm font-semibold tabular">{bidPrice(bid)}</div>
                               <div className="mt-1 flex items-center justify-end gap-1.5 font-mono text-[10px] text-muted">
                                 {eligible ? <Check className="h-3 w-3 text-mint-deep" /> : eligible === false ? <X className="h-3 w-3 text-clay" /> : <Clock3 className="h-3 w-3" />}
                                 {eligible === undefined ? 'pending' : eligible ? 'eligible' : 'ineligible'}
