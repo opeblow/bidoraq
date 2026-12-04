@@ -17,6 +17,24 @@ Bidoraq is a local-first procurement evidence workspace for producing defensible
 
 The application starts empty. Tenders, bids, attestations, awards, audit entries, and receipts are created through the interface by the people acting in each role. No tenders, suppliers, prices, or receipts are embedded in the source.
 
+## Live demo
+
+**Live URL:** [https://bidoraq.vercel.app](https://bidoraq.vercel.app)
+
+[![Open the Bidoraq live app](docs/screenshots/01-landing.png)](https://bidoraq.vercel.app)
+
+<iframe src="https://bidoraq.vercel.app" title="Bidoraq live demo" width="100%" height="720" loading="lazy" style="border:1px solid #d8ddd5;border-radius:12px;max-width:100%;"></iframe>
+
+> The live app opens with an empty local workspace. Create a tender to start the workflow. GitHub sanitizes iframes in Markdown, so the screenshot above is the clickable fallback.
+
+## Demo video
+
+**Watch:** [https://youtu.be/kbV9S12qRbg](https://youtu.be/kbV9S12qRbg)
+
+[![Watch the Bidoraq demo](https://img.youtube.com/vi/kbV9S12qRbg/maxresdefault.jpg)](https://youtu.be/kbV9S12qRbg)
+
+<iframe width="100%" height="720" src="https://www.youtube.com/embed/kbV9S12qRbg" title="Bidoraq demo video" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen style="border:0;border-radius:12px;max-width:100%;"></iframe>
+
 ## X Layer TapeOut Accelerate entry
 
 Bidoraq is entered for the X Layer TapeOut Accelerate hackathon. The build reports three states honestly:
@@ -31,6 +49,8 @@ The six-NAND eligibility trace in this repository is a local simulation until a 
 
 ## Table of Contents
 
+- [Live demo](#live-demo)
+- [Demo video](#demo-video)
 - [X Layer TapeOut Accelerate entry](#x-layer-tapeout-accelerate-entry)
 - [Documentation](#documentation)
 - [Why Bidoraq exists](#why-bidoraq-exists)

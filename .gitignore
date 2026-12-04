@@ -54,3 +54,4 @@ desktop.ini
 *.bak
 *.tmp
 .vercel
+production/
