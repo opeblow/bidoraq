@@ -23,17 +23,15 @@ The application starts empty. Tenders, bids, attestations, awards, audit entries
 
 [![Open the Bidoraq live app](docs/screenshots/01-landing.png)](https://bidoraq.vercel.app)
 
-<iframe src="https://bidoraq.vercel.app" title="Bidoraq live demo" width="100%" height="720" loading="lazy" style="border:1px solid #d8ddd5;border-radius:12px;max-width:100%;"></iframe>
-
-> The live app opens with an empty local workspace. Create a tender to start the workflow. GitHub sanitizes iframes in Markdown, so the screenshot above is the clickable fallback.
+Open the live app, create a tender, and walk the workflow from policy to receipt.
 
 ## Demo video
 
-**Watch:** [https://youtu.be/kbV9S12qRbg](https://youtu.be/kbV9S12qRbg)
+**Watch on YouTube:** [Bidoraq product demo](https://youtu.be/kbV9S12qRbg)
 
 [![Watch the Bidoraq demo](https://img.youtube.com/vi/kbV9S12qRbg/maxresdefault.jpg)](https://youtu.be/kbV9S12qRbg)
 
-<iframe width="100%" height="720" src="https://www.youtube.com/embed/kbV9S12qRbg" title="Bidoraq demo video" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen style="border:0;border-radius:12px;max-width:100%;"></iframe>
+A 2:54 walkthrough from locked policy to independently verifiable receipt.
 
 ## X Layer TapeOut Accelerate entry
 
